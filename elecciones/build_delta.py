@@ -22,6 +22,8 @@ Tablas
                      independientes, participación y dif_cuadre
   votos_seccion      votos por año, sección y columna de partido o combinación (formato largo)
   bloques_seccion    votos y porcentaje por año, sección y bloque
+  partidos_seccion   votos y porcentaje por año, sección y partido (combinaciones repartidas en partes iguales)
+  gasto_publicidad   gasto publicitario registrado con asesor.py o servidor.py
 Vistas (cualquier par de años cargados, anio_base < anio_objetivo)
   delta_seccion, delta_participacion, resumen_entidad, resumen_distrito, resumen_nacional
 
@@ -49,7 +51,7 @@ import pandas as pd
 
 HERE = Path(__file__).parent
 DEFAULT_DB = HERE / "data" / "elecciones.sqlite"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 for _t in (np.int64, np.int32, np.int16, np.int8):
     sqlite3.register_adapter(_t, int)
@@ -130,6 +132,7 @@ CREATE TABLE IF NOT EXISTS secciones (
   entidad_id    INTEGER NOT NULL,
   seccion       INTEGER NOT NULL,
   distrito      INTEGER,            -- distrito federal de ese año
+  municipio_id  INTEGER,            -- cuando la fuente lo trae
   casillas      INTEGER NOT NULL,
   lista_nominal INTEGER NOT NULL,
   total_votos   INTEGER NOT NULL,
@@ -157,6 +160,33 @@ CREATE TABLE IF NOT EXISTS bloques_seccion (
   pct    REAL,                      -- % sobre total_votos de la sección
   PRIMARY KEY (anio, clave, bloque)
 ) WITHOUT ROWID;
+-- Votos por partido: propios + parte igual de cada combinación de coalición que lo incluye.
+CREATE TABLE IF NOT EXISTS partidos_seccion (
+  anio    INTEGER NOT NULL,
+  clave   TEXT NOT NULL,
+  partido TEXT NOT NULL,
+  votos   REAL NOT NULL,
+  pct     REAL,
+  PRIMARY KEY (anio, clave, partido)
+) WITHOUT ROWID;
+-- Gasto publicitario registrado por el usuario (asesor.py, servidor.py).
+CREATE TABLE IF NOT EXISTS gasto_publicidad (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor         TEXT NOT NULL,      -- 'bloque:MORENA_ALIADOS' o 'partido:MC'
+  anio_eleccion INTEGER NOT NULL,   -- elección a la que apunta el gasto
+  nivel         TEXT NOT NULL CHECK (nivel IN ('entidad', 'distrito', 'municipio', 'seccion')),
+  entidad_id    INTEGER NOT NULL,
+  distrito      INTEGER,
+  municipio_id  INTEGER,
+  seccion       INTEGER,
+  monto         REAL NOT NULL CHECK (monto >= 0),   -- pesos
+  canal         TEXT,
+  inicio        TEXT,
+  fin           TEXT,
+  nota          TEXT,
+  creado_en     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_gasto_actor ON gasto_publicidad (actor, anio_eleccion);
 """
 
 VIEWS = """
@@ -503,6 +533,7 @@ def aggregate(path: Path, year: int, fmt: str) -> dict:
 
     out = pd.DataFrame({"entidad_id": ent[incl].to_numpy(), "seccion": sec[incl].to_numpy()})
     out["distrito"] = col("dist_id")
+    out["municipio_id"] = col("mun_id")
     out["casillas"] = col("casillas", 1)
     out["lista_nominal"] = col("ln")
     out["total_votos"] = col("total")
@@ -513,8 +544,9 @@ def aggregate(path: Path, year: int, fmt: str) -> dict:
     for c, n in pnames.items():
         out["v_" + n] = to_num(d[c]).to_numpy()
 
-    agg = {c: "sum" for c in out.columns if c not in ("entidad_id", "seccion", "distrito")}
+    agg = {c: "sum" for c in out.columns if c not in ("entidad_id", "seccion", "distrito", "municipio_id")}
     agg["distrito"] = "max"
+    agg["municipio_id"] = "max"
     g = out.groupby(["entidad_id", "seccion"], as_index=False).agg(agg)
     for c in g.columns:
         g[c] = g[c].round().astype("int64")
@@ -536,9 +568,10 @@ def aggregate(path: Path, year: int, fmt: str) -> dict:
             f"(dif. absoluta media {g['dif_cuadre'].abs().mean():.2f}); revisa columnas_partido y secciones.dif_cuadre")
     tot = g["total_votos"].where(g["total_votos"] > 0)
     g["participacion"] = (g["total_votos"] / g["lista_nominal"].where(g["lista_nominal"] > 0) * 100).round(3)
-    secciones = g[["clave", "entidad_id", "seccion", "distrito", "casillas", "lista_nominal", "total_votos",
-                   "nulos", "cnr", "ci", "participacion", "dif_cuadre"]].copy()
-    secciones["distrito"] = secciones["distrito"].where(secciones["distrito"] > 0)
+    secciones = g[["clave", "entidad_id", "seccion", "distrito", "municipio_id", "casillas", "lista_nominal",
+                   "total_votos", "nulos", "cnr", "ci", "participacion", "dif_cuadre"]].copy()
+    for c in ("distrito", "municipio_id"):
+        secciones[c] = secciones[c].where(secciones[c] > 0)
 
     vcols = ["v_" + n for n in pnames.values()]
     votos = g.melt(id_vars="clave", value_vars=vcols, var_name="columna", value_name="votos")
@@ -551,9 +584,24 @@ def aggregate(path: Path, year: int, fmt: str) -> dict:
         columns=["bloque", "orden", "etiqueta", "partidos"])
     columnas = pd.DataFrame([(pnames[c], c, ",".join(party[c]), col_bloc[c]) for c in party],
                             columns=["columna", "original", "partidos", "bloque"])
-    return {"secciones": secciones, "votos": votos, "bloques_sec": bloques_sec, "bloques": bloques_def,
+    partidos = party_votes(votos, columnas, secciones)
+    return {"secciones": secciones, "votos": votos, "bloques_sec": bloques_sec, "bloques": bloques_def, "partidos": partidos,
             "columnas": columnas, "raw": typed_raw(df, unique_names(list(df.columns)), incl),
             "preamble": preamble, "rows_in": n0, "rows_incl": int(incl.sum()), "fmt": fmt}
+
+
+def party_votes(votos: pd.DataFrame, columnas: pd.DataFrame, secciones: pd.DataFrame) -> pd.DataFrame:
+    """Votos por partido: los propios más una parte igual de cada combinación de coalición que lo incluye.
+    Aproxima el reparto del INE (partes iguales; el residuo entero va al partido con más votos)."""
+    parts = columnas.set_index("columna")["partidos"].str.split(",")
+    v = votos.merge(parts.rename("partido"), left_on="columna", right_index=True)
+    v["votos"] = v["votos"] / v["partido"].str.len()
+    v = v.explode("partido")
+    out = v.groupby(["clave", "partido"], as_index=False)["votos"].sum()
+    tot = out["clave"].map(secciones.set_index("clave")["total_votos"])
+    out["pct"] = (out["votos"] / tot.where(tot > 0) * 100).round(3)
+    out["votos"] = out["votos"].round(3)
+    return out[["clave", "partido", "votos", "pct"]]
 
 
 # ---------------------------------------------------------------- SQLite
@@ -561,9 +609,20 @@ def connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(path)
     v = con.execute("PRAGMA user_version").fetchone()[0]
-    if v not in (0, SCHEMA_VERSION):
+    if v not in (0, 1, SCHEMA_VERSION):
         raise SystemExit(f"{path} tiene esquema v{v}; este script usa v{SCHEMA_VERSION}. Usa otra --db o bórrala.")
     con.executescript(SCHEMA)
+    if v == 1:  # v1 -> v2: municipio por sección y votos por partido
+        log(f"actualizando {path.name} al esquema v{SCHEMA_VERSION}")
+        con.execute("ALTER TABLE secciones ADD COLUMN municipio_id INTEGER")
+        for (y,) in con.execute("SELECT anio FROM fuentes").fetchall():
+            q = lambda sql: pd.read_sql_query(sql, con, params=(y,))  # noqa: E731
+            ps = party_votes(q("SELECT clave, columna, votos FROM votos_seccion WHERE anio = ?"),
+                             q("SELECT columna, partidos FROM columnas_partido WHERE anio = ?"),
+                             q("SELECT clave, total_votos FROM secciones WHERE anio = ?"))
+            con.execute("DELETE FROM partidos_seccion WHERE anio = ?", (y,))
+            insert_df(con, "partidos_seccion", ps, y)
+        log("  municipio_id queda vacío para años ya cargados; usa --force para llenarlo desde los archivos")
     con.executescript(VIEWS)
     con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     con.executemany("INSERT OR REPLACE INTO entidades VALUES (?, ?)", ENTIDADES.items())
@@ -608,13 +667,14 @@ def load_year(con: sqlite3.Connection, year: int, path: Path, fmt: str, raw_dir:
     con.execute(f'DROP TABLE IF EXISTS "{table}"')
     r["raw"].to_sql(table, con, index=False, chunksize=20_000)
     with con:
-        for t in ("bloques", "columnas_partido", "secciones", "votos_seccion", "bloques_seccion"):
+        for t in ("bloques", "columnas_partido", "secciones", "votos_seccion", "bloques_seccion", "partidos_seccion"):
             con.execute(f"DELETE FROM {t} WHERE anio = ?", (year,))
         insert_df(con, "bloques", r["bloques"], year)
         insert_df(con, "columnas_partido", r["columnas"], year)
         insert_df(con, "secciones", r["secciones"], year)
         insert_df(con, "votos_seccion", r["votos"], year)
         insert_df(con, "bloques_seccion", r["bloques_sec"], year)
+        insert_df(con, "partidos_seccion", r["partidos"], year)
         con.execute(
             "INSERT INTO fuentes VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (year, path.name, sha, url_for(sha, raw_dir, path), fmt, r["preamble"], r["rows_in"], r["rows_incl"],

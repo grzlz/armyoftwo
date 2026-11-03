@@ -7,7 +7,7 @@
     --bg: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --muted: #898781;
     --grid: #e1e0d9; --axis: #c3c2b7; --ring: rgba(11,11,11,0.10);
     --pos: #2a78d6; --neg: #e34948; --mid: #c3c2b7; --dot: #256abf;
-    --accent: #1c5cab; --accent-soft: #cde2fb;
+    --accent: #1c5cab; --accent-soft: #cde2fb; --warn: #c98500;
     --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   }
   @media (prefers-color-scheme: dark) {
@@ -15,14 +15,14 @@
       --bg: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
       --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
       --pos: #3987e5; --neg: #e66767; --mid: #52514e; --dot: #5598e7;
-      --accent: #86b6ef; --accent-soft: #184f95; color-scheme: dark;
+      --accent: #86b6ef; --accent-soft: #184f95; --warn: #eda100; color-scheme: dark;
     }
   }
   :root[data-theme="dark"] {
     --bg: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
     --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
     --pos: #3987e5; --neg: #e66767; --mid: #52514e; --dot: #5598e7;
-    --accent: #86b6ef; --accent-soft: #184f95; color-scheme: dark;
+    --accent: #86b6ef; --accent-soft: #184f95; --warn: #eda100; color-scheme: dark;
   }
   * { box-sizing: border-box; }
   body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 14px; line-height: 1.45;
@@ -47,7 +47,7 @@
   .tile .sub { font-size: 12px; color: var(--muted); }
   .delta { font-weight: 500; }
   .delta.pos { color: var(--pos); } .delta.neg { color: var(--neg); }
-  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 16px; }
   .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 8px; padding: 14px 16px; min-width: 0; display: grid; gap: 8px; align-content: start; }
   .card-h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
   .card h2 { font-size: 15px; font-weight: 600; margin: 0; }
@@ -79,6 +79,42 @@
   footer p { margin: 0; overflow-wrap: anywhere; }
   .empty { color: var(--muted); padding: 24px; text-align: center; }
   @media (prefers-reduced-motion: no-preference) { .card, .tile { transition: opacity .15s; } }
+
+  /* Asesor y gasto */
+  .card > * { min-width: 0; }
+  .params, .gform { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
+  .params label, .gform label { display: grid; gap: 4px; font-size: 12px; color: var(--ink-2); }
+  .params select, .params input, .gform select, .gform input, .isel { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--axis); border-radius: 6px; padding: 6px 8px; min-width: 0; }
+  .params input[type=number] { width: 84px; }
+  .gform input[type=number] { width: 110px; }
+  .gform input.wide { width: 220px; }
+  .params select:focus-visible, .params input:focus-visible, .gform select:focus-visible, .gform input:focus-visible, .isel:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .params input:disabled { color: var(--muted); }
+  .btn { font: inherit; font-weight: 500; color: var(--surface); background: var(--accent); border: 0; border-radius: 6px; padding: 7px 14px; cursor: pointer; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.ghost { color: var(--ink-2); background: transparent; border: 1px solid var(--axis); padding: 3px 8px; font-weight: 400; font-size: 12px; }
+  .btn.ghost.armed { color: var(--neg); border-color: var(--neg); }
+  .advice { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 100ch; }
+  .advice li::marker { color: var(--muted); }
+  .advice li[data-t="aviso"] { color: var(--ink-2); }
+  .advice li strong { font-weight: 600; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--ring); border-radius: 999px; padding: 2px 9px; font-size: 12px; color: var(--ink-2); background: var(--bg); max-width: 100%; }
+  #aSeg .chip { border-radius: 10px; }
+  .chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--sw, var(--mid)); flex: none; }
+  .chip b { color: var(--ink); font-weight: 500; }
+  .msg { font-size: 12px; color: var(--ink-2); margin: 0; }
+  .msg:empty { display: none; }
+  .msg.err { color: var(--neg); }
+  .loading { opacity: .55; transition: opacity .15s; }
+  .itiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+  .itiles .tile { background: var(--bg); }
+  .warnlist { margin: 0; padding-left: 18px; color: var(--ink-2); font-size: 12px; display: grid; gap: 4px; max-width: 100ch; }
+  .bar2 { display: grid; gap: 2px; min-width: 120px; }
+  .bar2 i { display: block; height: 6px; border-radius: 0 3px 3px 0; background: var(--sw); min-width: 1px; }
+  .legend2 { display: flex; gap: 14px; font-size: 12px; color: var(--ink-2); }
+  .legend2 span::before { content: ""; display: inline-block; width: 10px; height: 6px; border-radius: 2px; margin-right: 5px; vertical-align: 1px; background: var(--sw); }
+  h3 { font-size: 13px; font-weight: 600; margin: 4px 0 0; }
   @media (max-width: 480px) { .filters select, .filters input { min-width: 120px; } header h1 { font-size: 20px; } }
 </style>
 
@@ -98,6 +134,56 @@
   </div>
 
   <section class="kpis" id="kpis" aria-live="polite"></section>
+
+  <section class="card" id="asesor">
+    <div class="card-h"><h2>Asesor de campaña</h2><p class="note" id="aScope"></p></div>
+    <p class="note">Reglas fijas sobre los datos: margen contra el rival principal del distrito, tendencia entre las dos elecciones y participación. Las mismas cifras dan siempre el mismo consejo. Usa los filtros de entidad y distrito de arriba para cambiar el ámbito.</p>
+    <div class="params" role="group" aria-label="Parámetros del asesor">
+      <label>Partido o bloque <select id="aActor"></select></label>
+      <label>Tendencia que persiste (0 a 1) <input id="p_alfa" type="number" min="0" max="1" step="0.1"></label>
+      <label>Cambio relevante (pp) <input id="p_tendencia" type="number" min="0" max="50" step="0.5"></label>
+      <label>Sección competida si margen &lt; (pp) <input id="p_competida" type="number" min="0.5" max="100" step="1"></label>
+      <label>Distrito volado si margen &lt; (pp) <input id="p_volado" type="number" min="0" max="50" step="0.5"></label>
+      <label>Distrito lejano si margen &gt; (pp) <input id="p_lejano" type="number" min="0" max="100" step="1"></label>
+      <label>Movilizar si participación baja (pp) <input id="p_brecha" type="number" min="0" max="100" step="1"></label>
+    </div>
+    <p class="msg" id="aMsg" aria-live="polite"></p>
+    <div id="aBody">
+      <ul class="advice" id="aConsejos"></ul>
+      <h3>Secciones por segmento</h3>
+      <div class="chips" id="aSeg"></div>
+      <div class="grid2">
+        <div class="card" style="padding:0;border:0"><h3>Distritos por prioridad</h3><div class="tblwrap" id="aDist"></div></div>
+        <div class="card" style="padding:0;border:0"><h3>Secciones por prioridad</h3><div class="tblwrap" id="aSec"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="gasto">
+    <div class="card-h"><h2>Gasto publicitario e impacto</h2></div>
+    <p class="note">Registra dónde se invierte. Después de la elección, el impacto se mide comparando las secciones con gasto contra secciones de la misma entidad sin gasto y con un nivel de voto parecido.</p>
+    <p class="msg" id="gModo"></p>
+    <form class="gform" id="gForm" autocomplete="off">
+      <label>Partido o bloque <select id="gActor" required></select></label>
+      <label>Elección <input id="gAnio" type="number" min="1991" max="2100" step="1" required></label>
+      <label>Nivel <select id="gNivel"><option value="entidad">Entidad</option><option value="distrito" selected>Distrito</option><option value="municipio">Municipio</option><option value="seccion">Sección</option></select></label>
+      <label>Entidad <select id="gEnt" required></select></label>
+      <label data-nivel="distrito">Distrito <input id="gDist" type="number" min="1" max="99" step="1"></label>
+      <label data-nivel="municipio">Municipio (clave INE) <input id="gMun" type="number" min="1" max="999" step="1"></label>
+      <label data-nivel="seccion">Sección <input id="gSec" type="number" min="1" max="9999" step="1"></label>
+      <label>Monto (MXN) <input id="gMonto" type="number" min="0" step="any" required></label>
+      <label>Canal <input id="gCanal" list="gCanales" maxlength="60" placeholder="Meta"></label>
+      <datalist id="gCanales"><option value="Meta"><option value="Google y YouTube"><option value="TV"><option value="Radio"><option value="Espectaculares"><option value="Territorio"><option value="Mensajería"></datalist>
+      <label>Inicio <input id="gIni" type="date"></label>
+      <label>Fin <input id="gFin" type="date"></label>
+      <label>Nota <input id="gNota" class="wide" maxlength="500"></label>
+      <button class="btn" type="submit" id="gGuardar">Registrar gasto</button>
+    </form>
+    <p class="msg" id="gMsg" aria-live="polite"></p>
+    <div class="tblwrap" id="gLista"></div>
+    <div class="card-h"><h3>Impacto del gasto</h3><label class="msg">Ver <select class="isel" id="gCiclo"></select></label></div>
+    <div id="gImpacto" aria-live="polite"></div>
+  </section>
 
   <section class="grid2">
     <div class="card">
@@ -155,8 +241,8 @@
 
   const fmtI = new Intl.NumberFormat('es-MX');
   const fI = n => fmtI.format(Math.round(n));
-  const fP = (x, d = 1) => x == null || isNaN(x) ? '–' : x.toFixed(d).replace('.', ',') + ' %';
-  const fD = (x, d = 1) => x == null || isNaN(x) ? '–' : (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(d).replace('.', ',') + ' pp';
+  const fP = (x, d = 1) => x == null || isNaN(x) ? '–' : x.toFixed(d) + ' %';
+  const fD = (x, d = 1) => x == null || isNaN(x) ? '–' : (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(d) + ' pp';
   const sName = e => STATES[String(e)] || ('Entidad ' + e);
   const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
@@ -392,5 +478,207 @@
     el('p', null, `Participación = total de votos / lista nominal de las casillas computadas. Los distritos son los de ${YB} (redistritación 2023). Las secciones creadas o suprimidas entre elecciones no se comparan. Generado ${DATA.generated}.`)
   );
   render();
+})();
+</script>
+
+<script>
+(function () {
+  'use strict';
+  // Asesor de campaña y gasto publicitario. Toda la aritmética vive en asesor.py; aquí solo se pinta.
+  const DATA = JSON.parse(document.getElementById('data').textContent);
+  const AS = DATA.asesor;
+  if (!AS) { document.getElementById('asesor').hidden = true; document.getElementById('gasto').hidden = true; return; }
+  const SERVER = AS.modo === 'servidor';
+  const $ = id => document.getElementById(id);
+  const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+  const nf = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 0 });
+  const fI = n => n == null || isNaN(n) ? '–' : nf.format(n);
+  const fP = (x, d = 1) => x == null || isNaN(x) ? '–' : x.toFixed(d) + ' %';
+  const fD = (x, d = 1) => x == null || isNaN(x) ? '–' : (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(d) + ' pp';
+  const fM = n => n == null || isNaN(n) ? '–' : '$' + nf.format(n);
+  const sgn = x => x > 0 ? 'delta pos' : x < 0 ? 'delta neg' : '';
+  const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+  const SEGC = { 'Bastión': 'var(--pos)', 'Bastión en erosión': 'var(--neg)', 'Competida al alza': 'var(--warn)', 'Competida': 'var(--warn)',
+    'Competida a la baja': 'var(--neg)', 'Avance en terreno rival': 'var(--accent)', 'Terreno rival': 'var(--mid)', 'Sin datos': 'var(--mid)' };
+  const CLC = { 'Segura': 'var(--pos)', 'Favorable': 'var(--pos)', 'Volado': 'var(--warn)', 'Alcanzable': 'var(--accent)', 'Lejana': 'var(--mid)', 'Sin datos': 'var(--mid)' };
+  const chip = (txt, color, extra) => { const c = el('span', 'chip'); c.style.setProperty('--sw', color || 'var(--mid)'); const b = el('b', null, txt); c.appendChild(b); if (extra) c.appendChild(document.createTextNode(' ' + extra)); return c; };
+  function table(cols, rows, empty) {
+    if (!rows || !rows.length) return el('p', 'note', empty || 'Sin filas.');
+    const t = el('table'), h = el('tr');
+    cols.forEach(c => h.appendChild(el('th', c.l ? 'l' : '', c.h))); t.appendChild(h);
+    rows.forEach(r => { const tr = el('tr'); cols.forEach(c => { const td = el('td', (c.l ? 'l ' : '') + (c.cls ? c.cls(r) : '')); const v = c.f(r); if (v instanceof Node) td.appendChild(v); else td.textContent = v; tr.appendChild(td); }); t.appendChild(tr); });
+    return t;
+  }
+  async function api(path, opts) {
+    const r = await fetch(path, opts);
+    let body = null; try { body = await r.json(); } catch (e) {}
+    if (!r.ok) throw new Error((body && body.error) || ('Error ' + r.status));
+    return body;
+  }
+  const states = DATA.states;
+
+  // ---------- asesor
+  const aActor = $('aActor'), aMsg = $('aMsg'), aBody = $('aBody');
+  const PKEYS = ['alfa', 'tendencia', 'competida', 'volado', 'lejano', 'brecha'];
+  AS.actores.forEach(a => { const o = el('option', null, a.label + (a.tipo === 'bloque' ? ' (bloque)' : ' (partido)')); o.value = a.key; aActor.appendChild(o); });
+  const saved = store.get('asesor-estado') || {};
+  if (saved.actor && AS.actores.some(a => a.key === saved.actor)) aActor.value = saved.actor;
+  PKEYS.forEach(k => { const i = $('p_' + k); i.value = (SERVER && saved.params && saved.params[k] != null) ? saved.params[k] : AS.params[k]; i.disabled = !SERVER; });
+  const scope = () => ({ ent: $('fEnt').value, dist: $('fDist').value });
+
+  function renderAdvice(r, nota) {
+    $('aScope').textContent = `${r.label} · ${r.ambito} · ${r.base} → ${r.target}, proyección ${r.proyeccion || ''}`;
+    const ul = $('aConsejos'); ul.innerHTML = '';
+    const nb = t => t.replace(/(\d{2})-(\d{4})/g, '$1\u2011$2');  // que una clave de sección no se parta en dos renglones
+    (r.consejos || []).forEach(c => { const li = el('li', null, nb(c.texto)); li.dataset.t = c.tipo; ul.appendChild(li); });
+    if (nota) { const li = el('li', null, nota); li.dataset.t = 'aviso'; ul.appendChild(li); }
+    const sg = $('aSeg'); sg.innerHTML = '';
+    (r.segmentos || []).forEach(s => sg.appendChild(chip(s.segmento, SEGC[s.segmento], `${fI(s.secciones)} secc. · ${fP(s.pct_ln, 0)} de la lista · ${fP(s.pct_sugerido, 0)} del presupuesto sugerido`)));
+    const ad = $('aDist'); ad.innerHTML = '';
+    ad.appendChild(table([
+      { h: 'Distrito', l: 1, f: d => `${d.entidad} ${d.distrito}` },
+      { h: 'Actual', f: d => fP(d.pct_t) }, { h: 'Cambio', f: d => fD(d.d), cls: d => sgn(d.d) },
+      { h: 'Rival', l: 1, f: d => d.rival_label }, { h: 'Margen proy.', f: d => fD(d.margen_p), cls: d => sgn(d.margen_p) },
+      { h: 'Clase', l: 1, f: d => chip(d.clase, CLC[d.clase]) },
+      { h: 'Votos movibles', f: d => fI(d.votos_movibles) }, { h: 'Movilización', f: d => fI(d.votos_gotv) },
+      { h: '% sugerido', f: d => fP(d.pct_sugerido) }], r.distritos, 'Sin distritos en el ámbito.'));
+    const as = $('aSec'); as.innerHTML = '';
+    as.appendChild(table([
+      { h: 'Sección', l: 1, f: s => s.clave }, { h: 'Dto.', f: s => String(s.distrito) },
+      { h: 'Segmento', l: 1, f: s => chip(s.segmento, SEGC[s.segmento]) }, { h: 'Palancas', l: 1, f: s => s.palancas },
+      { h: 'Actual', f: s => fP(s.pct_t) }, { h: 'Cambio', f: s => fD(s.d), cls: s => sgn(s.d) },
+      { h: 'Margen proy.', f: s => fD(s.margen_p), cls: s => sgn(s.margen_p) },
+      { h: 'Part. bajo mediana', f: s => s.brecha > 0 ? fD(s.brecha) : '–' },
+      { h: 'Votos movibles', f: s => fI(s.votos_movibles) }, { h: 'Movilización', f: s => fI(s.votos_gotv) },
+      { h: '% sugerido', f: s => fP(s.pct_sugerido) }], r.secciones, 'Sin secciones en el ámbito.'));
+  }
+  let seq = 0, timer = null;
+  async function loadAdvice() {
+    const actor = aActor.value, sc = scope();
+    const params = {}; PKEYS.forEach(k => params[k] = $('p_' + k).value);
+    store.set('asesor-estado', { actor, params });
+    if (!SERVER) {
+      const v = AS.vistas[actor] || {};
+      const r = v[sc.ent || '0'] || v['0'];
+      aMsg.textContent = 'Copia de solo lectura con los parámetros por omisión. Para cambiarlos, abre el tablero con servidor.py.';
+      renderAdvice(r, sc.dist ? `Este archivo trae la asesoría por entidad; para el distrito ${sc.dist} abre el tablero con servidor.py.` : null);
+      return;
+    }
+    const q = new URLSearchParams({ actor, ...params }); if (sc.ent) q.set('entidad', sc.ent); if (sc.dist) q.set('distrito', sc.dist);
+    const my = ++seq; aBody.classList.add('loading'); aMsg.classList.remove('err'); aMsg.textContent = 'Calculando…';
+    try { const r = await api('/api/asesoria?' + q); if (my !== seq) return; renderAdvice(r); aMsg.textContent = ''; }
+    catch (e) { if (my === seq) { aMsg.textContent = e.message; aMsg.classList.add('err'); } }
+    finally { if (my === seq) aBody.classList.remove('loading'); }
+  }
+  const later = () => { clearTimeout(timer); timer = setTimeout(loadAdvice, 300); };
+  aActor.addEventListener('change', loadAdvice);
+  PKEYS.forEach(k => $('p_' + k).addEventListener('input', later));
+  $('fEnt').addEventListener('change', later); $('fDist').addEventListener('change', later);
+
+  // ---------- gasto
+  const gForm = $('gForm'), gMsg = $('gMsg'), gNivel = $('gNivel'), gCiclo = $('gCiclo');
+  AS.actores.forEach(a => { const o = el('option', null, a.label + (a.tipo === 'bloque' ? ' (bloque)' : ' (partido)')); o.value = a.key; $('gActor').appendChild(o); });
+  Object.keys(states).sort((a, b) => a - b).forEach(k => { const o = el('option', null, states[k]); o.value = k; $('gEnt').appendChild(o); });
+  $('gAnio').value = AS.anio_siguiente;
+  const nivelUI = () => gForm.querySelectorAll('[data-nivel]').forEach(l => { l.hidden = l.dataset.nivel !== gNivel.value; });
+  gNivel.addEventListener('change', nivelUI); nivelUI();
+  if (!SERVER) { gForm.hidden = true; $('gModo').textContent = 'Copia de solo lectura. Para registrar gasto, corre python servidor.py y abre el tablero en el navegador.'; }
+  let gastos = [], impactos = [];
+
+  function renderLista() {
+    const box = $('gLista'); box.innerHTML = '';
+    const cols = [{ h: '#', f: g => String(g.id) }, { h: 'Elección', f: g => String(g.anio_eleccion) },
+      { h: 'Partido o bloque', l: 1, f: g => g.actor_label }, { h: 'Dónde', l: 1, f: g => g.ambito },
+      { h: 'Monto', f: g => fM(g.monto) }, { h: 'Canal', l: 1, f: g => g.canal || '–' },
+      { h: 'Periodo', l: 1, f: g => (g.inicio || g.fin) ? `${g.inicio || '…'} a ${g.fin || '…'}` : '–' }];
+    if (SERVER) cols.push({ h: '', f: g => {
+      const b = el('button', 'btn ghost', 'Borrar'); b.type = 'button'; let t = null;
+      b.addEventListener('click', async () => {
+        if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = `¿Borrar #${g.id}?`; t = setTimeout(() => { b.classList.remove('armed'); b.textContent = 'Borrar'; }, 3000); return; }
+        clearTimeout(t); b.disabled = true;
+        try { await api('/api/gasto/' + g.id, { method: 'DELETE' }); gMsg.classList.remove('err'); gMsg.textContent = `Registro #${g.id} borrado.`; await loadGasto(); }
+        catch (e) { gMsg.textContent = e.message; gMsg.classList.add('err'); b.disabled = false; }
+      });
+      return b; } });
+    box.appendChild(table(cols, gastos, 'Aún no hay gasto registrado.'));
+  }
+  function tile(label, value, sub, cls) { const t = el('div', 'tile'); t.append(el('div', 'label', label), el('div', 'value ' + (cls || ''), value)); if (sub) t.appendChild(el('div', 'sub', sub)); return t; }
+  function renderImpacto() {
+    const box = $('gImpacto'); box.innerHTML = '';
+    const r = impactos.find(x => `${x.actor}|${x.anio}` === gCiclo.value);
+    if (!r) { box.appendChild(el('p', 'note', 'Registra gasto para ver su impacto.')); return; }
+    if (r.mensaje) box.appendChild(el('p', 'note', r.mensaje));
+    if (r.estado === 'medido') {
+      const tl = el('div', 'itiles');
+      tl.append(tile('Efecto en % de votos', fD(r.efecto_pp), `contra secciones similares sin gasto, ${r.base} → ${r.anio}`, sgn(r.efecto_pp)),
+        tile('Efecto en participación', fD(r.efecto_participacion_pp), null, sgn(r.efecto_participacion_pp)),
+        tile('Votos netos atribuibles', fI(r.votos_netos), `${fI(r.secciones_emparejadas)} de ${fI(r.secciones_con_gasto)} secciones medidas`),
+        tile('Costo por voto', r.costo_por_voto ? fM(r.costo_por_voto) : '–', `sobre ${fM(r.monto_emparejado)}`),
+        tile('Prueba de placebo', r.p_valor == null ? '–' : 'p = ' + r.p_valor.toFixed(2), r.lectura));
+      box.appendChild(tl);
+      box.appendChild(el('h3', null, 'Por registro'));
+      const w1 = el('div', 'tblwrap'); w1.appendChild(table([
+        { h: '#', f: g => String(g.id) }, { h: 'Dónde', l: 1, f: g => g.ambito }, { h: 'Canal', l: 1, f: g => g.canal || '–' },
+        { h: 'Monto', f: g => fM(g.monto) }, { h: 'Secciones', f: g => fI(g.secciones) },
+        { h: 'Efecto', f: g => fD(g.efecto_pp), cls: g => sgn(g.efecto_pp) }, { h: 'Votos netos', f: g => fI(g.votos_netos) },
+        { h: 'Costo por voto', f: g => g.costo_por_voto ? fM(g.costo_por_voto) : '–' },
+        { h: 'Lectura', l: 1, f: g => chip(g.concluyente ? 'concluyente' : 'no concluyente', g.concluyente ? 'var(--pos)' : 'var(--mid)', g.p_valor == null ? '' : `p = ${g.p_valor.toFixed(2)}`) }], r.por_registro));
+      box.appendChild(w1);
+      box.appendChild(el('h3', null, 'Más gasto por elector, ¿más efecto?'));
+      if (r.dosis && r.dosis.length) {
+        const w2 = el('div', 'tblwrap'); w2.appendChild(table([
+          { h: 'Intensidad', l: 1, f: d => d.intensidad }, { h: 'Pesos por elector', f: d => `${d.pesos_por_elector_min.toFixed(2)} a ${d.pesos_por_elector_max.toFixed(2)}` },
+          { h: 'Secciones', f: d => fI(d.secciones) }, { h: 'Efecto', f: d => fD(d.efecto_pp), cls: d => sgn(d.efecto_pp) }], r.dosis));
+        box.appendChild(w2);
+      } else box.appendChild(el('p', 'note', r.nota_dosis || 'Sin datos suficientes.'));
+    } else if (r.estado === 'pendiente') {
+      const lb = r.linea_base || {};
+      const tl = el('div', 'itiles');
+      tl.append(tile('Secciones con gasto', fI(lb.secciones), `${fI(lb.lista_nominal)} electores`),
+        tile('Voto actual en esas secciones', fP(lb.pct_t), `elección ${r.objetivo}`),
+        tile('Margen proyectado', fD(lb.margen_p), `para ${r.anio}`, sgn(lb.margen_p)), tile('Monto registrado', fM(r.monto_total), `${fI(r.registros)} registros`));
+      box.appendChild(tl);
+      const ul = el('ul', 'advice'); (r.consejos || []).forEach(c => ul.appendChild(el('li', null, c))); box.appendChild(ul);
+      box.appendChild(el('h3', null, 'Tu gasto contra la asignación sugerida, por segmento'));
+      const lg = el('div', 'legend2'); const s1 = el('span', null, 'Tu gasto'); s1.style.setProperty('--sw', 'var(--accent)'); const s2 = el('span', null, 'Sugerido'); s2.style.setProperty('--sw', 'var(--mid)'); lg.append(s1, s2); box.appendChild(lg);
+      const w3 = el('div', 'tblwrap'); w3.appendChild(table([
+        { h: 'Segmento', l: 1, f: a => chip(a.segmento, SEGC[a.segmento]) },
+        { h: 'Comparación', l: 1, f: a => { const b = el('div', 'bar2'); [['var(--accent)', a.pct_gasto], ['var(--mid)', a.pct_sugerido]].forEach(([c, v]) => { const i = el('i'); i.style.setProperty('--sw', c); i.style.width = Math.max(0, Math.min(100, v)) + '%'; b.appendChild(i); }); return b; } },
+        { h: 'Tu gasto', f: a => fP(a.pct_gasto, 0) }, { h: 'Sugerido', f: a => fP(a.pct_sugerido, 0) }], r.alineacion));
+      box.appendChild(w3);
+    }
+    if (r.advertencias && r.advertencias.length) { const ul = el('ul', 'warnlist'); r.advertencias.forEach(a => ul.appendChild(el('li', null, a))); box.appendChild(ul); }
+  }
+  function fillCiclos() {
+    const cur = gCiclo.value; gCiclo.innerHTML = '';
+    impactos.forEach(r => { const o = el('option', null, `${r.label} · elección ${r.anio}`); o.value = `${r.actor}|${r.anio}`; gCiclo.appendChild(o); });
+    if ([...gCiclo.options].some(o => o.value === cur)) gCiclo.value = cur;
+    gCiclo.disabled = !impactos.length;
+  }
+  async function loadGasto(prefer) {
+    if (SERVER) {
+      $('gImpacto').classList.add('loading');
+      try { [gastos, impactos] = await Promise.all([api('/api/gasto'), api('/api/impacto')]); }
+      catch (e) { gMsg.textContent = e.message; gMsg.classList.add('err'); }
+      finally { $('gImpacto').classList.remove('loading'); }
+    } else { gastos = AS.gasto || []; impactos = AS.impactos || []; }
+    renderLista(); fillCiclos(); if (prefer && [...gCiclo.options].some(o => o.value === prefer)) gCiclo.value = prefer; renderImpacto();
+  }
+  gCiclo.addEventListener('change', renderImpacto);
+  gForm.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const v = id => $(id).value.trim();
+    const body = { actor: v('gActor'), anio_eleccion: v('gAnio'), nivel: gNivel.value, entidad_id: v('gEnt'), distrito: v('gDist'),
+      municipio_id: v('gMun'), seccion: v('gSec'), monto: v('gMonto'), canal: v('gCanal'), inicio: v('gIni'), fin: v('gFin'), nota: v('gNota') };
+    const btn = $('gGuardar'); btn.disabled = true; gMsg.classList.remove('err'); gMsg.textContent = 'Guardando…';
+    try {
+      const r = await api('/api/gasto', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      gMsg.textContent = `Gasto registrado (#${r.id}).`; ['gMonto', 'gNota', 'gSec'].forEach(id => $(id).value = '');
+      await loadGasto(`${body.actor}|${body.anio_eleccion}`);
+    } catch (e) { gMsg.textContent = e.message; gMsg.classList.add('err'); }
+    finally { btn.disabled = false; }
+  });
+
+  loadAdvice(); loadGasto();
 })();
 </script>

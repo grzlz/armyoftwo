@@ -5,6 +5,9 @@ México, de cara a la intermedia de 2027. Descarga los resultados del INE por c�
 base **SQLite** y genera un tablero HTML. Compara por defecto 2021 → 2024 (diputaciones de mayoría
 relativa, mismas coaliciones) y acepta 2018.
 
+Sobre esos datos, un **asesor de campaña** da consejo mecánico (reglas fijas, sin IA) para cualquier
+partido o bloque, y un **registro de gasto publicitario** mide si el gasto movió el voto donde se invirtió.
+
 **Sobre el nivel "clave electoral":** el INE no publica resultados por clave de elector (el voto es
 secreto). El nivel más fino es la **sección electoral** (entidad de 2 dígitos + sección de 4, p. ej.
 `09-0123`), y debajo de ella la casilla. Los agregados están por sección; el detalle por casilla o acta
@@ -13,16 +16,19 @@ queda en las tablas `crudo_<año>` cuando la fuente lo trae.
 ## Flujo
 
 ```
-fetch_ine.py ──► data/raw/<año>/*.zip ──► build_delta.py ──► data/elecciones.sqlite ──► make_dashboard.py ──► out/delta_secciones.html
- (API SICEE)                                                   tablas + vistas SQL
+fetch_ine.py ──► data/raw/<año>/*.zip ──► build_delta.py ──► data/elecciones.sqlite ──┬─► servidor.py      (tablero interactivo, asesor y gasto)
+ (API SICEE)                                                   tablas + vistas SQL       ├─► asesor.py        (lo mismo por línea de comandos)
+                                                                                         └─► make_dashboard.py (copia HTML de solo lectura)
 ```
 
 ```
 pip install pandas
 python fetch_ine.py                 # descarga 2021 y 2024 del SICEE
 python build_delta.py               # carga a SQLite y muestra el resumen nacional
-python make_dashboard.py            # tablero autocontenido
+python servidor.py                  # abre http://127.0.0.1:8000: tablero, asesor y registro de gasto
+python make_dashboard.py            # copia autocontenida para compartir
 python tests/test_pipeline.py       # prueba de punta a punta sin red (API simulado, datos sintéticos)
+python tests/test_asesor.py         # prueba del asesor, del gasto y de la medición de impacto
 ```
 
 ## 1. Descarga programática del INE (`fetch_ine.py`)
@@ -84,6 +90,9 @@ volver a correrla es barato. La base va en `.gitignore` por tamaño; los ZIP del
 | `secciones` | por año y sección: distrito, casillas, lista nominal, votos, nulos, no registrados, independientes, participación, `dif_cuadre` |
 | `votos_seccion` | votos por año, sección y columna de partido o combinación (formato largo) |
 | `bloques_seccion` | votos y porcentaje por año, sección y bloque |
+| `partidos_seccion` | votos y porcentaje por año, sección y partido; cada combinación de coalición se reparte en partes iguales entre sus partidos (el INE da además el residuo entero al partido con más votos) |
+| `gasto_publicidad` | gasto registrado: partido o bloque, elección, nivel (entidad, distrito, municipio o sección), monto, canal, fechas |
+| `asesoria_seccion`, `asesoria_distrito` | se crean con `asesor.py consejo --guardar`: la asesoría completa de un actor para consultar con SQL |
 
 | vista | contenido (cualquier par de años cargados, `anio_base < anio_objetivo`) |
 |---|---|
@@ -122,13 +131,105 @@ SELECT * FROM crudo_2024 WHERE SECCION = 123 AND INCLUIDA = 1;
 sqlite3 data/elecciones.sqlite
 ```
 
-## 3. Tablero (`make_dashboard.py`)
+## 3. Tablero (`servidor.py` y `make_dashboard.py`)
 
-`python make_dashboard.py [--base 2021 --target 2024]` lee la base y escribe `out/delta_secciones.html`,
-un archivo autocontenido que se abre en el navegador sin servidor. Filtros por entidad, distrito, bloque,
-mínimo de votos y búsqueda de sección; KPIs ponderados; histograma del cambio por sección; barras
-divergentes por entidad o distrito; dispersión año base contra objetivo; tablas de mayores ganancias y
-pérdidas y tabla completa.
+`python servidor.py` sirve el tablero en http://127.0.0.1:8000. Es la forma de trabajo: el asesor se
+recalcula al cambiar partido, parámetros, entidad o distrito, y el gasto que registras se guarda en la
+base. Solo escucha en la propia computadora y rechaza peticiones con otro Host u Origin, así que ninguna
+página externa puede leer ni escribir tu base desde el navegador.
+
+`python make_dashboard.py [--base 2021 --target 2024]` escribe `out/delta_secciones.html`, una copia
+autocontenida para compartir. Trae el asesor con parámetros por omisión (nacional y por entidad, para
+cada partido y bloque) y el gasto con su impacto al momento de generarla, sin formulario.
+
+Contenido: filtros por entidad, distrito, bloque, mínimo de votos y búsqueda de sección; KPIs ponderados;
+asesor de campaña; registro de gasto e impacto; histograma del cambio por sección; barras divergentes
+por entidad o distrito; dispersión año base contra objetivo; tablas de mayores ganancias y pérdidas.
+
+## 4. Asesor de campaña (`asesor.py`)
+
+Consejo mecánico para un partido o bloque: reglas fijas sobre margen, tendencia y participación, con los
+umbrales a la vista. Las mismas cifras dan siempre el mismo consejo; cambia cuando cambian los datos, el
+actor, el ámbito o los parámetros. El texto se arma con plantillas a partir de los números.
+
+```
+python asesor.py actores                                      # bloque:MORENA_ALIADOS, partido:MC, ...
+python asesor.py consejo --actor bloque:MORENA_ALIADOS
+python asesor.py consejo --actor partido:MC --entidad 19 --distrito 5 --alfa 0.3
+python asesor.py consejo --actor bloque:PAN_PRI_PRD --guardar     # escribe asesoria_seccion y asesoria_distrito
+```
+
+**Distrito** (la unidad que gana el escaño de mayoría relativa). El rival es el otro actor del mismo tipo
+con más votos en el distrito. La proyección para la siguiente elección es el porcentaje actual más `alfa`
+veces el cambio entre las dos elecciones, para el actor y para su rival.
+
+| clase | margen proyectado contra el rival |
+|---|---|
+| Segura | mayor que `lejano` (10 pp) |
+| Favorable | entre `volado` (3 pp) y `lejano` |
+| Volado | dentro de ±`volado` |
+| Alcanzable | atrás entre `volado` y `lejano` |
+| Lejana | atrás más de `lejano` |
+
+**Sección**, contra el rival de su distrito:
+
+| segmento | regla | palancas |
+|---|---|---|
+| Bastión | margen proyectado ≥ `competida` (10 pp) | Mantener; Movilizar si la participación está `brecha` (5 pp) o más bajo la mediana estatal |
+| Bastión en erosión | margen proyectado ≥ `competida` y cae `tendencia` (3 pp) o más; o adelante hoy pero proyectado atrás por `competida` o más | Defender |
+| Competida (al alza, a la baja) | margen proyectado dentro de ±`competida` | Persuadir; Defender si va adelante y cae |
+| Avance en terreno rival | atrás por `competida` o más pero sube `tendencia` o más | Persuadir |
+| Terreno rival | atrás por `competida` o más sin tendencia a favor | Sin inversión |
+
+**Presupuesto sugerido.** Cada sección vale `peso del distrito × votos que su palanca puede mover`:
+
+* `peso del distrito` = max(0, 1 − |margen proyectado| / `ancho`) con `ancho` = 15 pp: 1 en un empate, 0 lejos de él.
+* `votos movibles` = votos × (|cambio propio| + |cambio del rival|) / 2: el voto que ya se movió entre elecciones. Cuenta para Persuadir y Defender.
+* `votos de movilización` = lista nominal × brecha de participación × margen actual: votos netos si la participación subiera a la mediana estatal con votantes nuevos que votan igual que los actuales. Cuenta para Movilizar.
+* Mantener y Sin inversión valen 0. El % sugerido es proporcional a la prioridad dentro del ámbito.
+
+Con un partido, el rival es el otro partido con más votos aunque sea aliado; para la disputa por distrito en
+coalición conviene usar el bloque. La proyección es una regla, no un pronóstico: 2021 fue intermedia y 2024
+presidencial, y `alfa` decide cuánto de ese cambio se supone que persiste.
+
+## 5. Gasto publicitario e impacto
+
+Registra dónde se invierte desde el tablero (`servidor.py`) o por línea de comandos:
+
+```
+python asesor.py gasto agregar --actor partido:MC --anio 2027 --nivel distrito --entidad 19 --distrito 5 \
+    --monto 250000 --canal Meta --inicio 2027-04-01 --fin 2027-05-31
+python asesor.py gasto importar gasto.csv     # columnas: actor, anio_eleccion, nivel, entidad_id, distrito,
+                                              # municipio_id, seccion, monto, canal, inicio, fin, nota
+python asesor.py gasto listar
+python asesor.py impacto --actor partido:MC --anio 2027
+```
+
+El nivel puede ser entidad, distrito, municipio (clave INE, cuando la fuente la trae, como el SICEE) o
+sección. Cada registro se reparte entre sus secciones en proporción a la lista nominal.
+
+**Cómo se mide**, cuando ya están cargados los resultados de la elección del gasto (año Y) y la anterior (B):
+
+1. Para cada sección con gasto: cambio = % de Y − % de B del actor.
+2. Contrafactual: el cambio promedio, ponderado por votos, de las secciones **sin gasto de la misma
+   entidad** con % de B a ±`banda` (5 pp). Así se descuentan el viento estatal y el nivel de partida.
+3. Efecto = promedio ponderado de (cambio − contrafactual). También se calcula para la participación.
+4. Votos netos = votos × efecto; costo por voto = monto / votos netos.
+5. Prueba de placebo: se repite el cálculo 200 veces con secciones sin gasto elegidas al azar (mismo número
+   por entidad). El p-valor es la proporción de placebos con un efecto igual o mayor. Con p ≤ 0.05 el
+   efecto difícilmente es ruido; arriba de 0.15 no se distingue de él.
+6. Por registro (dónde funcionó y dónde no) y por intensidad de gasto por elector, cuando hay montos distintos.
+
+Si la elección del gasto aún no está cargada (2027), el estado es **pendiente**: se reporta la línea base de
+las secciones con gasto y cómo se reparte tu gasto entre los segmentos del asesor contra la asignación
+sugerida. Al cargar 2027 con `build_delta.py`, el mismo registro se mide solo.
+
+**Límites.** Es una comparación observacional. Si el gasto se dirigió a donde ya se esperaba crecer, el
+efecto sale inflado; los controles de la misma entidad y nivel similar reducen ese sesgo, no lo eliminan.
+No capta el efecto que se derrama a secciones vecinas, y la segmentación de las plataformas digitales no
+coincide con los límites de sección. Una sola sección es demasiado ruidosa para concluir algo; un distrito
+completo suele bastar. Las pruebas (`tests/test_asesor.py`) inyectan un efecto conocido de +8 pp y verifican
+que el estimador lo recupera con p ≤ 0.05, y que un gasto sin efecto no sale significativo.
 
 ## Bloques
 

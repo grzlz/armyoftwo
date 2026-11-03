@@ -17,7 +17,7 @@ for y, (f, sep, skip, enc, ecol, dcol, acta) in specs.items():
         "CANDIDATO/A INDEPENDIENTE": "sum", "CANDIDATO/A NO REGISTRADO/A": "sum", "VOTOS NULOS": "sum",
         "TOTAL_VOTOS_CALCULADOS": "sum", "LISTA_NOMINAL": "sum"}).reset_index()
     sec = pd.DataFrame({"CIRCUNSCRIPCION": 2, "ID_ESTADO": g[ecol], "NOMBRE_ESTADO": g[ecol].map(NAMES), "ID_DISTRITO": g[dcol],
-        "DISTRITO": "CABECERA", "ID_MUNICIPIO": 1, "MUNICIPIO": "MUNICIPIO", "SECCION": g.SECCION, "CASILLAS": g.CASILLAS})
+        "DISTRITO": "CABECERA", "ID_MUNICIPIO": g.SECCION // 200 + 1, "MUNICIPIO": "MUNICIPIO", "SECCION": g.SECCION, "CASILLAS": g.CASILLAS})
     for c in party: sec[c] = g[c]
     sec["CAND_IND_1"] = g["CANDIDATO/A INDEPENDIENTE"]; sec["NUM_VOTOS_CAN_NREG"] = g["CANDIDATO/A NO REGISTRADO/A"]
     sec["NUM_VOTOS_NULOS"] = g["VOTOS NULOS"]; sec["NUM_VOTOS_VALIDOS"] = g.TOTAL_VOTOS_CALCULADOS - g["VOTOS NULOS"]

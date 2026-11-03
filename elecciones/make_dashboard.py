@@ -2,6 +2,10 @@
 """Lee la base SQLite de build_delta.py y escribe out/delta_secciones.html, un tablero autocontenido
 (sin servidor) para explorar el delta por sección entre dos años cargados.
 
+El archivo incluye una copia de solo lectura del asesor (parámetros por omisión, ámbito nacional y por
+entidad, para cada partido y bloque) y del gasto registrado con su impacto. Para cambiar parámetros,
+ver la asesoría por distrito o registrar gasto, usa servidor.py, que sirve este mismo tablero.
+
 Uso: python make_dashboard.py [--db data/elecciones.sqlite] [--base 2021] [--target 2024] [--out out/delta_secciones.html]
 """
 import argparse
@@ -12,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE.resolve()))  # asesor y build_delta aunque se lance con -I o desde otra carpeta
 
 
 def payload(con: sqlite3.Connection, base: int, target: int) -> dict:
@@ -50,6 +55,37 @@ def payload(con: sqlite3.Connection, base: int, target: int) -> dict:
     }
 
 
+def asesor_payload(con: sqlite3.Connection, base: int, target: int, servidor: bool) -> dict:
+    import asesor as A
+    out = {"modo": "servidor" if servidor else "estatico", "actores": A.actores(con, base, target),
+           "params": A.PARAMS, "anio_siguiente": target + 3}
+    if servidor:
+        return out
+    vistas = {}
+    for a in out["actores"]:
+        calc = A.calcular(con, a["key"], base, target, A.parametros())
+        v = {"0": A.resumir(con, calc, top_d=15, top_s=25)}
+        for e in sorted(int(x) for x in calc["S"]["entidad_id"].unique()):
+            v[str(e)] = A.resumir(con, calc, e, top_d=12, top_s=15)
+        vistas[a["key"]] = v
+    out["vistas"] = vistas
+    out["gasto"] = A.listar_gasto(con)
+    out["impactos"] = [A.impacto(con, actor, anio) for actor, anio in A.ciclos_con_gasto(con)]
+    return out
+
+
+def render(con: sqlite3.Connection, base: int, target: int, template: Path | None = None, servidor: bool = False) -> str:
+    """HTML del tablero. servidor=True deja que la página pida asesoría y gasto al API de servidor.py."""
+    data = payload(con, base, target)
+    data["asesor"] = asesor_payload(con, base, target, servidor)
+    tpl = Path(template or HERE / "dashboard_template.html").read_text(encoding="utf-8")
+    if "__DATA_JSON__" not in tpl:
+        raise SystemExit("la plantilla no tiene el marcador __DATA_JSON__")
+    import asesor as A
+    blob = json.dumps(A.limpio(data), ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
+    return tpl.replace("__DATA_JSON__", blob)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--db", default=str(HERE / "data" / "elecciones.sqlite"))
@@ -61,17 +97,16 @@ def main() -> int:
     if not Path(a.db).exists():
         print(f"no existe {a.db}; corre build_delta.py primero", file=sys.stderr)
         return 1
-    with sqlite3.connect(f"file:{a.db}?mode=ro", uri=True) as con:
-        data = payload(con, a.base, a.target)
-    tpl = Path(a.template).read_text(encoding="utf-8")
-    if "__DATA_JSON__" not in tpl:
-        print("la plantilla no tiene el marcador __DATA_JSON__", file=sys.stderr)
-        return 1
-    blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    import build_delta as bd
+    con = bd.connect(Path(a.db))  # aplica migraciones de esquema si hacen falta
+    try:
+        html = render(con, a.base, a.target, Path(a.template))
+    finally:
+        con.close()
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(tpl.replace("__DATA_JSON__", blob), encoding="utf-8")
-    print(f"escribí {out} ({out.stat().st_size / 1e6:.1f} MB, {len(data['rows']):,} secciones)", file=sys.stderr)
+    out.write_text(html, encoding="utf-8")
+    print(f"escribí {out} ({out.stat().st_size / 1e6:.1f} MB)", file=sys.stderr)
     return 0
 
 
