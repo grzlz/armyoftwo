@@ -91,6 +91,7 @@ volver a correrla es barato. La base va en `.gitignore` por tamaño; los ZIP del
 | `votos_seccion` | votos por año, sección y columna de partido o combinación (formato largo) |
 | `bloques_seccion` | votos y porcentaje por año, sección y bloque |
 | `partidos_seccion` | votos y porcentaje por año, sección y partido; cada combinación de coalición se reparte en partes iguales entre sus partidos (el INE da además el residuo entero al partido con más votos) |
+| `cuadre_entidad` | votos y lista nominal cargados contra el total oficial por entidad del mismo paquete del SICEE; la carga avisa si una entidad difiere más de 0.5 % |
 | `gasto_publicidad` | gasto registrado: partido o bloque, elección, nivel (entidad, distrito, municipio o sección), monto, canal, fechas |
 | `asesoria_seccion`, `asesoria_distrito` | se crean con `asesor.py consejo --guardar`: la asesoría completa de un actor para consultar con SQL |
 
@@ -159,9 +160,10 @@ python asesor.py consejo --actor partido:MC --entidad 19 --distrito 5 --alfa 0.3
 python asesor.py consejo --actor bloque:PAN_PRI_PRD --guardar     # escribe asesoria_seccion y asesoria_distrito
 ```
 
-**Distrito** (la unidad que gana el escaño de mayoría relativa). El rival es el otro actor del mismo tipo
-con más votos en el distrito. La proyección para la siguiente elección es el porcentaje actual más `alfa`
-veces el cambio entre las dos elecciones, para el actor y para su rival.
+**Distrito** (la unidad que gana el escaño de mayoría relativa). La proyección para la siguiente elección es
+el porcentaje actual más `alfa` veces el cambio entre las dos elecciones. El rival es el otro actor del mismo
+tipo con mayor porcentaje proyectado en el distrito, así que en una contienda de tres el margen se mide contra
+quien iría adelante; con `alfa` = 0 es el más votado hoy.
 
 | clase | margen proyectado contra el rival |
 |---|---|

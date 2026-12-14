@@ -24,6 +24,7 @@ Tablas
   bloques_seccion    votos y porcentaje por año, sección y bloque
   partidos_seccion   votos y porcentaje por año, sección y partido (combinaciones repartidas en partes iguales)
   gasto_publicidad   gasto publicitario registrado con asesor.py o servidor.py
+  cuadre_entidad     votos y lista nominal cargados contra el total oficial por entidad (fuente SICEE)
 Vistas (cualquier par de años cargados, anio_base < anio_objetivo)
   delta_seccion, delta_participacion, resumen_entidad, resumen_distrito, resumen_nacional
 
@@ -187,6 +188,16 @@ CREATE TABLE IF NOT EXISTS gasto_publicidad (
   creado_en     TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_gasto_actor ON gasto_publicidad (actor, anio_eleccion);
+-- Cuadre contra los totales oficiales por entidad del mismo paquete del SICEE (archivo *_ENT.csv).
+CREATE TABLE IF NOT EXISTS cuadre_entidad (
+  anio           INTEGER NOT NULL,
+  entidad_id     INTEGER NOT NULL,
+  votos_oficial  INTEGER,
+  votos_cargado  INTEGER,
+  ln_oficial     INTEGER,
+  ln_cargado     INTEGER,
+  PRIMARY KEY (anio, entidad_id)
+);
 """
 
 VIEWS = """
@@ -341,10 +352,10 @@ def file_kind(p: Path) -> tuple[int, str] | None:
     toks = n.split("_")
     if "DIP" not in n or "CAND" in n:
         return None
-    if set(toks) & {"LEEME", "README", "RP", "LOC", "LOCAL", "LOCALES", "CATALOGO"}:
+    if set(toks) & {"LEEME", "README", "RP", "LOC", "LOCAL", "LOCALES", "CATALOGO", "INTEGRACION", "PARTICIPANTES"}:
         return None
     last = toks[-1]
-    if last in {"ENT", "DIS", "DIST", "MUN", "MUNI", "CIR", "CIRC"}:
+    if last in {"ENT", "DIS", "DIST", "MUN", "MUNI", "CIR", "CIRC", "NAL", "NALPP", "ENTPP", "DISPP", "MUNPP"}:
         return None
     if last in {"SEC", "SECC"}:
         return 3, "sicee_seccion"
@@ -372,11 +383,12 @@ def discover(raw: Path) -> dict[int, tuple[Path, str]]:
 
 def sniff(path: Path) -> tuple[str, int, str]:
     """Devuelve (encoding, índice de la línea de encabezado, delimitador)."""
-    data = path.read_bytes()[:200_000]
+    data = path.read_bytes()  # todo el archivo: una Ñ en Latin-1 puede aparecer después de los primeros KB
     try:
         text, enc = data.decode("utf-8-sig"), "utf-8-sig"
     except UnicodeDecodeError:
         text, enc = data.decode("latin-1"), "latin-1"
+    text = text[:200_000]
     for i, line in enumerate(text.splitlines()[:60]):
         if "SECCION" in norm(line):
             counts = {d: line.count(d) for d in ("|", ",", ";", "\t")}
@@ -394,7 +406,8 @@ def read_source(path: Path) -> tuple[pd.DataFrame, str]:
             preamble = " / ".join(next(f).strip() for _ in range(hdr)).strip(" /")
     log(f"leyendo {path.name}: encoding={enc} encabezado=línea {hdr + 1} delim={delim!r}")
     df = pd.read_csv(path, sep=delim, skiprows=hdr, encoding=enc, dtype=str, on_bad_lines="warn", low_memory=False)
-    df.columns = [str(c).replace("﻿", "").strip() for c in df.columns]
+    # BOM UTF-8 al inicio aunque el resto venga en Latin-1 (SICEE 2024): llega como "\ufeff" o como "\u00ef\u00bb\u00bf"
+    df.columns = [str(c).replace("\ufeff", "").replace("\u00ef\u00bb\u00bf", "").strip() for c in df.columns]
     df = df.loc[:, [c for c in df.columns if not c.startswith("Unnamed")]]
     return df, preamble
 
@@ -585,9 +598,43 @@ def aggregate(path: Path, year: int, fmt: str) -> dict:
     columnas = pd.DataFrame([(pnames[c], c, ",".join(party[c]), col_bloc[c]) for c in party],
                             columns=["columna", "original", "partidos", "bloque"])
     partidos = party_votes(votos, columnas, secciones)
-    return {"secciones": secciones, "votos": votos, "bloques_sec": bloques_sec, "bloques": bloques_def, "partidos": partidos,
+    cuadre = cuadre_oficial(path, secciones)
+    if cuadre is not None:
+        vo, vc = cuadre["votos_oficial"].sum(), cuadre["votos_cargado"].sum()
+        log(f"[{year}] cuadre con el total oficial por entidad: {vc:,} de {vo:,} votos ({(vc - vo) / vo * 100:+.3f}%), "
+            f"lista nominal {cuadre['ln_cargado'].sum() - cuadre['ln_oficial'].sum():+,}")
+        dif = (cuadre["votos_cargado"] - cuadre["votos_oficial"]).abs() / cuadre["votos_oficial"].where(cuadre["votos_oficial"] > 0) * 100
+        malas = cuadre.loc[dif > UMBRAL_CUADRE, "entidad_id"].tolist()
+        if malas:
+            log(f"[{year}] AVISO: en las entidades {malas} los votos cargados difieren más de {UMBRAL_CUADRE}% del total oficial; "
+                "revisa el archivo antes de usar esos datos")
+    return {"cuadre": cuadre, "secciones": secciones, "votos": votos, "bloques_sec": bloques_sec, "bloques": bloques_def, "partidos": partidos,
             "columnas": columnas, "raw": typed_raw(df, unique_names(list(df.columns)), incl),
             "preamble": preamble, "rows_in": n0, "rows_incl": int(incl.sum()), "fmt": fmt}
+
+
+UMBRAL_CUADRE = 0.5  # % de diferencia de votos por entidad a partir del cual se avisa
+
+
+def cuadre_oficial(path: Path, secciones: pd.DataFrame) -> pd.DataFrame | None:
+    """Totales por entidad cargados contra el *_ENT.csv oficial que viene junto al archivo de secciones."""
+    cands = [c for c in sorted(path.parent.glob("*.csv")) if norm(c.stem).split("_")[-1] == "ENT" and "DIP" in norm(c.stem)]
+    if not cands:
+        return None
+    enc = "utf-8-sig"
+    try:
+        cands[0].read_bytes().decode(enc)
+    except UnicodeDecodeError:
+        enc = "latin-1"
+    off = pd.read_csv(cands[0], encoding=enc, dtype=str)
+    off.columns = [norm(c) for c in off.columns]
+    if not {"ID_ESTADO", "TOTAL_VOTOS", "LISTA_NOMINAL"} <= set(off.columns):
+        return None
+    off = off.assign(entidad_id=to_num(off["ID_ESTADO"]).astype(int)).query("entidad_id > 0").set_index("entidad_id")
+    ours = secciones.groupby("entidad_id")[["total_votos", "lista_nominal"]].sum()
+    out = pd.DataFrame({"votos_oficial": to_num(off["TOTAL_VOTOS"]), "votos_cargado": ours["total_votos"],
+                        "ln_oficial": to_num(off["LISTA_NOMINAL"]), "ln_cargado": ours["lista_nominal"]}).fillna(0).astype("int64")
+    return out.rename_axis("entidad_id").reset_index()
 
 
 def party_votes(votos: pd.DataFrame, columnas: pd.DataFrame, secciones: pd.DataFrame) -> pd.DataFrame:
@@ -667,7 +714,7 @@ def load_year(con: sqlite3.Connection, year: int, path: Path, fmt: str, raw_dir:
     con.execute(f'DROP TABLE IF EXISTS "{table}"')
     r["raw"].to_sql(table, con, index=False, chunksize=20_000)
     with con:
-        for t in ("bloques", "columnas_partido", "secciones", "votos_seccion", "bloques_seccion", "partidos_seccion"):
+        for t in ("bloques", "columnas_partido", "secciones", "votos_seccion", "bloques_seccion", "partidos_seccion", "cuadre_entidad"):
             con.execute(f"DELETE FROM {t} WHERE anio = ?", (year,))
         insert_df(con, "bloques", r["bloques"], year)
         insert_df(con, "columnas_partido", r["columnas"], year)
@@ -675,6 +722,8 @@ def load_year(con: sqlite3.Connection, year: int, path: Path, fmt: str, raw_dir:
         insert_df(con, "votos_seccion", r["votos"], year)
         insert_df(con, "bloques_seccion", r["bloques_sec"], year)
         insert_df(con, "partidos_seccion", r["partidos"], year)
+        if r["cuadre"] is not None:
+            insert_df(con, "cuadre_entidad", r["cuadre"], year)
         con.execute(
             "INSERT INTO fuentes VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (year, path.name, sha, url_for(sha, raw_dir, path), fmt, r["preamble"], r["rows_in"], r["rows_incl"],

@@ -10,7 +10,8 @@ parte igual de cada combinación de coalición que lo contiene.
 
 ASESORÍA (par base -> objetivo, p. ej. 2021 -> 2024; la proyección es para objetivo + 3)
   Distrito (la unidad que gana el escaño de mayoría relativa):
-    rival            el otro actor del mismo tipo con más votos en el distrito en el año objetivo
+    rival            el otro actor del mismo tipo con mayor porcentaje proyectado en el distrito
+                     (con alfa = 0, el más votado en el año objetivo)
     proyección       pct_objetivo + alfa * (pct_objetivo - pct_base), igual para el rival
     margen_p         proyección propia - proyección del rival
     clase            Segura (> lejano) | Favorable (> volado) | Volado (±volado) | Alcanzable (> -lejano) | Lejana
@@ -232,11 +233,13 @@ def calcular(con: sqlite3.Connection, actor: str, base: int, target: int, p: dic
     tb, tt = sec.groupby(gk)["tot_b"].sum(), sec.groupby(gk)["tot_t"].sum()
     sb = vb.groupby(gk).sum().div(tb.where(tb > 0), axis=0) * 100
     st = vt.groupby(gk).sum().div(tt.where(tt > 0), axis=0) * 100
-    others = st.drop(columns=key)
+    # Rival: el otro actor con mayor porcentaje PROYECTADO, para que el margen proyectado sea contra quien
+    # iría segundo (o primero) en la siguiente elección; con alfa = 0 es el más votado hoy.
+    proy_otros = (st + a * (st - sb).fillna(0)).drop(columns=key)
     D = pd.DataFrame(index=st.index)
     D["pct_b"], D["pct_t"] = sb[key], st[key]
     D["d"] = D["pct_t"] - D["pct_b"]
-    D["rival"] = others.fillna(-1).idxmax(axis=1)
+    D["rival"] = proy_otros.fillna(-1).idxmax(axis=1)
     D["rival_t"], D["rival_b"] = _pick(st, D["rival"]), _pick(sb, D["rival"])
     D["d_rival"] = D["rival_t"] - D["rival_b"]
     D["margen_t"] = D["pct_t"] - D["rival_t"]
